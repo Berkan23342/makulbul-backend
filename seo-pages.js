@@ -142,6 +142,16 @@ const GUIDE_STYLE = `
   .related a{display:inline-block;margin:0 8px 8px 0;padding:8px 13px;border:1px solid var(--border);border-radius:999px;font-size:13px;text-decoration:none;color:var(--text);background:var(--surface)}
   .related a:hover{border-color:var(--signal)}
   .hub-group{margin-bottom:30px}
+  .pick,.faq{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px 18px;margin:0 0 20px}
+  .pick h2,.faq h2{font-size:17px;margin:0 0 10px;line-height:1.35}
+  .pick ul{list-style:none;margin:0;padding:0}
+  .pick li{padding:9px 0;border-top:1px solid var(--border);font-size:14px;line-height:1.55}
+  .pick li b{display:block;font-size:12px;letter-spacing:.03em;color:var(--deal);text-transform:uppercase}
+  .pick a{color:var(--text);font-weight:700}
+  .pick .why{color:var(--muted)}
+  .faq{margin-top:26px}
+  .faq h3{font-size:14.5px;margin:12px 0 4px}
+  .faq p{font-size:13.5px;color:var(--muted);line-height:1.6;margin:0}
   footer{padding:30px 0;font-size:13px;color:var(--muted);text-align:center;border-top:1px solid var(--border)}
   footer a{color:var(--muted);text-decoration:none;margin:0 8px}
   @media(max-width:560px){.item{flex-wrap:wrap}.it-side{text-align:left;width:100%}}
@@ -220,6 +230,67 @@ function specLine(e) {
   return bits.join(' · ');
 }
 
+// ---------------------------------------------------------------------
+// "Hangisini almalı?" ve kısa sorular: tamamen ürün verisinden hesaplanır.
+// Fiyat rakamı yazılmaz (bazı fiyatlar eski olabilir); model ve özellik söylenir.
+// ---------------------------------------------------------------------
+const gpuShort = s => (String(s.gpu || '').match(/(RTX|GTX)\s?\d{4}( Ti)?|Radeon RX\s?\d{4}[A-Z]?|Arc [AB]\d{3}M?/i) || [])[0] || null;
+const kg = g => `${(g / 1000).toFixed(2).replace('.', ',')} kg`;
+const isFreeDos = s => /free\s?dos/i.test(String(s.os || ''));
+
+// En yüksek (ya da en düşük) değerli ürün; eşitlikte donanım puanı yüksek olan.
+function best(list, read, dir = 1) {
+  return list.filter(e => read(e) != null)
+    .sort((a, b) => (read(b) - read(a)) * dir || b.rank - a.rank)[0] || null;
+}
+
+function buildPicks(page, cheapest) {
+  const items = page.items;
+  const isLaptop = page.category === 'laptop';
+  const top = items.reduce((a, b) => (a.rank >= b.rank ? a : b));
+  const picks = [];
+  const add = (e, label, why) => {
+    if (!e) return;
+    const same = picks.find(x => x.e.id === e.id);
+    if (same) { same.labels.push(label); if (why) same.why.push(why); return; }
+    picks.push({ e, labels: [label], why: why ? [why] : [] });
+  };
+  const core = e => (isLaptop
+    ? [gpuShort(e.specs), e.specs.cpu, num(e.specs.ram_gb) && `${e.specs.ram_gb} GB RAM`]
+    : [e.specs.chip, num(e.specs.ram_gb) && `${e.specs.ram_gb} GB RAM`]).filter(Boolean).join(', ');
+  add(top, 'Performans istiyorsan', core(top));
+  add(cheapest, 'Az harcamak istiyorsan', `listenin en uygun fiyatlısı${cheapest.id !== top.id && core(cheapest) ? ': ' + core(cheapest) : ''}`);
+  if (isLaptop) {
+    const light = best(items, e => num(e.specs.weight_g), -1);
+    if (light && num(light.specs.weight_g) < 2200) add(light, 'Yanında taşıyacaksan', `listenin en hafifi: ${kg(num(light.specs.weight_g))}`);
+  } else {
+    const battery = best(items, e => num(e.specs.battery_mah));
+    if (battery) add(battery, 'Pil önemliyse', `listenin en büyük bataryası: ${tl(battery.specs.battery_mah)} mAh`);
+    const zoom = best(items, e => num(e.specs.optical_zoom_x));
+    if (zoom && num(zoom.specs.optical_zoom_x) > 1.5) add(zoom, 'Uzaktan fotoğraf çekeceksen', `${zoom.specs.optical_zoom_x}x optik zoom`);
+  }
+  return picks;
+}
+
+function buildFaq(page, listed) {
+  const faq = [];
+  const n = listed.length;
+  if (page.category === 'laptop') {
+    const dos = listed.filter(e => isFreeDos(e.specs)).length;
+    if (dos) faq.push(['FreeDOS ne demek, Windows yüklü gelir mi?',
+      `Gösterilen ${n} modelden ${dos} tanesi FreeDOS ile satılıyor: bu modeller Windows yüklü gelmez. İşletim sistemini sonradan kendin kurman, istersen lisansını ayrıca alman gerekir.`]);
+    const gpus = new Map();
+    for (const e of listed) { const g = hasDiscreteGpu(e.specs) && gpuShort(e.specs); if (g) gpus.set(g, (gpus.get(g) || 0) + 1); }
+    if (gpus.size > 1) faq.push(['Bu listede hangi ekran kartları var?',
+      [...gpus].sort((a, b) => b[0].localeCompare(a[0], 'tr', { numeric: true })).map(([g, c]) => `${g} (${c} model)`).join(', ') + '. Aynı adlı kartın hızı, laptopun soğutmasına ve güç sınırına göre modelden modele değişebilir.']);
+  } else {
+    const nfc = listed.filter(e => e.specs.has_nfc).length;
+    if (nfc) faq.push(['Temassız ödeme yapabilir miyim (NFC)?',
+      nfc === n ? `Evet, gösterilen ${n} telefonun hepsinde NFC var.` : `Gösterilen ${n} telefondan ${nfc} tanesinde NFC var. Telefonla temassız ödeme yapacaksan ürün özelliklerinde NFC'yi kontrol et.`]);
+  }
+  return faq;
+}
+
 function renderGuidePage(page, { pages, frontendUrl, now = new Date(), lastChecked }) {
   const url = `${frontendUrl}/en-iyi/${page.slug}`;
   const monthYear = `${MONTHS_TR[now.getMonth()]} ${now.getFullYear()}`;
@@ -277,6 +348,19 @@ function renderGuidePage(page, { pages, frontendUrl, now = new Date(), lastCheck
     ],
   };
 
+  // Marka sayfaları fiyat listesidir; "hangisi" bölümü bütçe ve özellik sayfalarında.
+  const question = page.kind === 'budget'
+    ? `${tl(page.budget)} TL altında en iyi ${page.unit} hangisi?`
+    : `En iyi ${page.unit} hangisi?`;
+  const pickHtml = isBrand ? '' : `<section class="pick">
+    <h2>${esc(question)}</h2>
+    <ul>${buildPicks(page, cheapest).map(({ e, labels, why }) => `
+      <li><b>${esc(labels.join(' · '))}</b><a href="${frontendUrl}/urun/${e.id}/${slugify(e.name)}">${esc(displayModelName(e.name))}</a>${why.length ? ` <span class="why">— ${esc(why.join('; '))}</span>` : ''}</li>`).join('')}
+    </ul>
+  </section>`;
+  const faq = isBrand ? [] : buildFaq(page, listed);
+  const faqHtml = faq.length ? `<section class="faq"><h2>Sık sorulanlar</h2>${faq.map(([soru, cevap]) => `<h3>${esc(soru)}</h3><p>${esc(cevap)}</p>`).join('')}</section>` : '';
+
   const body = `
   <a class="back-link" href="${frontendUrl}/en-iyi">← Tüm rehberler</a>
   <h1>${esc(page.h1)}</h1>
@@ -284,7 +368,9 @@ function renderGuidePage(page, { pages, frontendUrl, now = new Date(), lastCheck
     ? `Şu an stokta olan ${page.count} ${esc(page.unit)} modelini en uygun fiyattan başlayarak listeledik. En uygun fiyat <strong>${esc(displayModelName(cheapest.name))}</strong> ile ${fmtTL(cheapest.price)}.`
     : `Şu an stokta olan ${page.count} ${esc(page.unit || nounSingular)} arasından${scope ? ' <strong>' + esc(scope) + '</strong>' : ''} modelleri donanım performansına göre sıraladık. ${page.count > 1 ? `En uygun fiyat <strong>${esc(displayModelName(cheapest.name))}</strong> ile ${fmtTL(cheapest.price)}; en yüksek donanım puanı <strong>${esc(displayModelName(strongest.name))}</strong> modelinde (${fmtTL(strongest.price)}).` : ''}`}</p>
   <p class="updated">${monthYear} itibarıyla${lastCheckedText ? ` · son fiyat kontrolü: ${lastCheckedText}` : ''} · ilk ${listed.length} model gösteriliyor<br>${shareButtonHTML(url, page.h1)}</p>
+  ${pickHtml}
   ${items}
+  ${faqHtml}
   <div class="note"><strong>Nasıl sıraladık?</strong> ${criteriaText} Fiyatlar satıcı sitelerinden derlenir ve anlık değildir; satın almadan önce satıcının sayfasında teyit edin. Makulbul ürünleri satmaz; bazı bağlantılar iştirak (affiliate) bağlantısı olabilir ve sıralamayı etkilemez.</div>
   ${related.length ? `<section class="related"><h2>Diğer rehberler</h2>${related.map(p => `<a href="${frontendUrl}/en-iyi/${p.slug}">${esc(p.short ? p.short.charAt(0).toLocaleUpperCase('tr-TR') + p.short.slice(1) : p.h1)}</a>`).join('')}</section>` : ''}
   <p class="muted"><a href="${frontendUrl}/index.html${isLaptop ? '?cat=laptop' : ''}#catalog" style="color:var(--signal)">Yapay zeka ile kendi ihtiyacına göre ara →</a></p>`;
