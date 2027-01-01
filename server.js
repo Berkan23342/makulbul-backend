@@ -2027,33 +2027,39 @@ app.get('/sitemap.xml', async (req, res) => {
     // zararsızca 0 ek satır döner; laptop verisi taşındığında sitemap
     // otomatik olarak onları da içerecek.
     const { rows } = await pool.query(
-      `SELECT p.id, p.canonical_name FROM products p
+      `SELECT p.id, p.canonical_name, MAX(o.last_checked_at) AS t FROM products p
        JOIN categories c ON c.id = p.category_id
+       JOIN offers o ON o.product_id = p.id AND o.in_stock = true
        WHERE c.slug IN ('telefon', 'laptop')
-         AND EXISTS (SELECT 1 FROM offers o WHERE o.product_id = p.id AND o.in_stock = true)`
+       GROUP BY p.id, p.canonical_name`
     );
+    // lastmod: sayfadaki fiyat/stok verisinin en son kontrol edildiği gün.
+    const checked = new Map(rows.map(p => [p.id, p.t ? new Date(p.t).getTime() : 0]));
+    const newest = ids => Math.max(0, ...ids.map(id => checked.get(id) || 0));
+    const lastmod = t => (t ? `<lastmod>${new Date(t).toISOString().slice(0, 10)}</lastmod>` : '');
+    const siteLastmod = lastmod(newest([...checked.keys()]));
     // Anasayfa (statik frontend'de barınıyor) ÖNCELİKLE listelenmeli —
     // önceden sadece ürün sayfaları vardı, arama motorları asıl giriş
     // noktasını (ana sayfa) bu dosyadan hiç göremiyordu.
     // NOT: canonical etiketiyle (FRONTEND_URL + "/") birebir eşleşmeli —
     // "/index.html" farklı bir URL sayılıp yinelenen içerik/standart URL
     // karışıklığına yol açabiliyordu.
-    const homeUrl = `  <url><loc>${FRONTEND_URL}/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>`;
+    const homeUrl = `  <url><loc>${FRONTEND_URL}/</loc>${siteLastmod}<changefreq>daily</changefreq><priority>1.0</priority></url>`;
     // Stokta hiç teklifi olmayan ürünler bilerek listelenmiyor: satılamayan
     // ürün sayfaları Google'da "ince içerik" sayılıyor. Stok geri gelince
     // sitemap'e otomatik geri döner.
     let guideUrls = '';
     try {
       const { pages } = await getSeoCatalog();
-      guideUrls = ['en-iyi', ...pages.map(p => 'en-iyi/' + p.slug)].map(pg =>
-        `  <url><loc>${FRONTEND_URL}/${pg}</loc><changefreq>daily</changefreq><priority>0.7</priority></url>`
+      guideUrls = [['en-iyi', siteLastmod], ...pages.map(p => ['en-iyi/' + p.slug, lastmod(newest(p.items.map(i => i.id)))])].map(([pg, mod]) =>
+        `  <url><loc>${FRONTEND_URL}/${pg}</loc>${mod}<changefreq>daily</changefreq><priority>0.7</priority></url>`
       ).join('\n') + '\n';
     } catch (e) { console.error('sitemap rehber sayfaları atlandı:', e.message); }
     const staticPages = guideUrls + ['hakkimizda', 'iletisim'].map(pg =>
       `  <url><loc>${FRONTEND_URL}/${pg}</loc><changefreq>monthly</changefreq><priority>0.3</priority></url>`
     ).join('\n');
     const urls = rows.map(p =>
-      `  <url><loc>${BACKEND_URL}/urun/${p.id}/${slugify(p.canonical_name)}</loc><changefreq>daily</changefreq><priority>0.8</priority></url>`
+      `  <url><loc>${BACKEND_URL}/urun/${p.id}/${slugify(p.canonical_name)}</loc>${lastmod(checked.get(p.id))}<changefreq>daily</changefreq><priority>0.8</priority></url>`
     ).join('\n');
     res.type('application/xml').send(
       `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${homeUrl}\n${staticPages}\n${urls}\n</urlset>\n`
@@ -2065,12 +2071,12 @@ app.get('/sitemap.xml', async (req, res) => {
 });
 
 app.get('/robots.txt', (req, res) => {
-  res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /satici-git/\nDisallow: /istatistik\nSitemap: ${BACKEND_URL}/sitemap.xml\n`);
+  res.type('text/plain').send(`User-agent: *\nContent-Signal: search=yes, ai-input=yes, ai-train=yes\nAllow: /\nDisallow: /api/\nDisallow: /satici-git/\nDisallow: /istatistik\nSitemap: ${BACKEND_URL}/sitemap.xml\n`);
 });
 
 // GET /llms.txt — yapay zeka araçları için sitenin kısa düz metin özeti
 // (llmstxt.org biçimi). Rehber listesi katalogdan gelir, elle güncellenmez.
-app.get('/llms.txt', async (req, res) => {
+async function buildLlmsText() {
   let guides = '';
   try {
     const { pages } = await getSeoCatalog();
@@ -2079,8 +2085,7 @@ app.get('/llms.txt', async (req, res) => {
       return list.length ? `\n## ${label}\n\n${list.map(p => `- [${p.h1}](${FRONTEND_URL}/en-iyi/${p.slug}): ${p.count} model`).join('\n')}\n` : '';
     }).join('');
   } catch (e) { console.error('llms.txt rehber listesi atlandı:', e.message); }
-  res.set('Cache-Control', 'public, max-age=300');
-  res.type('text/plain; charset=utf-8').send(`# Makulbul
+  return `# Makulbul
 
 > Türkiye'deki telefon ve laptop fiyatlarını satıcılar arasında karşılaştıran ve teknik özelliklere göre rehber listeleri sunan site. Dil: Türkçe.
 
@@ -2094,8 +2099,25 @@ ${guides}
 - [Hakkımızda](${FRONTEND_URL}/hakkimizda)
 - [İletişim](${FRONTEND_URL}/iletisim)
 - [Site haritası](${BACKEND_URL}/sitemap.xml): tüm ürün sayfaları
-`);
+`;
+}
+
+app.get('/llms.txt', async (req, res) => {
+  res.set('Cache-Control', 'public, max-age=300');
+  res.type('text/plain; charset=utf-8').send(await buildLlmsText());
 });
+
+// Ana sayfa: kaynak bağlantıları (Link başlığı) ve isteyen yapay zeka aracına
+// (Accept: text/markdown) düz metin sürüm. Tarayıcılar her zamanki HTML'i alır.
+// Markdown yanıtı ASLA önbelleğe alınmaz: aradaki CDN ziyaretçiye onu verebilir.
+app.get('/', async (req, res, next) => {
+  res.set('Link', '</llms.txt>; rel="alternate"; type="text/plain", </sitemap.xml>; rel="sitemap"');
+  res.vary('Accept');
+  if (!/text\/markdown/i.test(req.get('accept') || '')) return next();
+  res.set('Cache-Control', 'private, no-store');
+  res.type('text/markdown; charset=utf-8').send(await buildLlmsText());
+});
+
 
 // Sosyal paylaşımda (WhatsApp/Twitter/LinkedIn önizlemesi) kullanılan
 // markalı görsel — og:image olarak ürün sayfalarında kullanılıyor.
