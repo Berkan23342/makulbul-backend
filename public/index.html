@@ -1186,7 +1186,11 @@ function variantsFor(p){
   }
   return [...groups.values()]
     .map(v => ({ ...v, offers: v.offers.sort((a,b)=>a.price-b.price) }))
-    .sort((a,b)=>a.offers[0].price-b.offers[0].price);
+    // Stokta teklifi olan varyant önce; fiyat karşılaştırması stoktaki teklifle.
+    .sort((a,b)=>{
+      const x = a.offers.find(o=>o.inStock), y = b.offers.find(o=>o.inStock);
+      return !!y - !!x || (x || a.offers[0]).price - (y || b.offers[0]).price;
+    });
 }
 
 // Bir teklif listesini ".offer-item" satırlarına çevirir — hem ilk kart

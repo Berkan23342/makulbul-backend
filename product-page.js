@@ -178,6 +178,9 @@ const LAPTOP_SPEC_LABELS = [
 // Sayfanın her yerinde ortak: nav, tipografi, renk token'ları — index.html
 // ile aynı tasarım dili, ama sadece bu sayfada gereken alt küme.
 const PAGE_STYLE = `
+  .share-btn{display:inline-block;margin:14px 0 0;padding:8px 14px;border:1px solid var(--border);border-radius:999px;font-size:13px;font-weight:600;text-decoration:none;color:var(--text);background:var(--surface)}
+  .share-btn:hover{border-color:var(--signal)}
+  .aff-note{font-size:12.5px;color:var(--muted);line-height:1.6;margin:12px 0 0}
   :root{
     --bg:#0a0a0e;--surface:#16171f;--surface-2:#1e202b;--border:#2a2c38;
     --text:#edeef3;--muted:#9a9db0;--signal:#7c82ff;--signal-soft:#1b1c3d;
@@ -292,6 +295,13 @@ const FAVICON_LINK = `<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">`;
 
+// WhatsApp'ta paylaş: düz bağlantı (JS ve harici script gerekmez). utm_source
+// sayesinde paylaşımdan gelen ziyaret istatistik panelinde ayrı görünür.
+function shareButtonHTML(url, text) {
+  const href = `https://wa.me/?text=${encodeURIComponent(`${text}\n${url}?utm_source=whatsapp`)}`;
+  return `<a class="share-btn" href="${href}" target="_blank" rel="noopener noreferrer">WhatsApp'ta paylaş</a>`;
+}
+
 function renderNav(frontendUrl) {
   return `<header class="nav"><div class="wrap">
     <a href="${frontendUrl}/index.html" class="logo"><span class="dot"></span>Makulbul</a>
@@ -355,9 +365,12 @@ function renderProductPage(product, { backendUrl, frontendUrl, minPrice30d, simi
   // "en ucuz varyant" tesadüfen tükenmiş bir teklife sahip olabilir ve
   // sayfa ilk açılışta o varyantı (ve onun tükenmiş fiyatını) seçili
   // gösterirdi.
+  // Stokta teklifi olan varyant HER ZAMAN önce: tamamen tükenmiş bir varyant
+  // daha ucuz diye varsayılan seçilirse üstteki fiyatla satıcı listesi çelişir.
+  const hasStock = v => v.offers.some(o => o.in_stock !== false);
   const variants = [...variantGroups.values()]
     .map(v => ({ ...v, offers: v.offers.sort((a, b) => a.price - b.price) }))
-    .sort((a, b) => inStockFirst(a.offers)[0].price - inStockFirst(b.offers)[0].price);
+    .sort((a, b) => hasStock(b) - hasStock(a) || inStockFirst(a.offers)[0].price - inStockFirst(b.offers)[0].price);
   const hasVariantPicker = variants.length > 1;
   const defaultVariant = variants[0];
   const storageOptions = [...new Set(variants.map(v => v.storage_gb))].sort((a, b) => a - b);
@@ -505,6 +518,7 @@ ${renderNav(frontendUrl)}
         ${isLowestIn30d ? `<div class="lowest-badge"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v9"/><path d="M4.5 8 8 11.5 11.5 8"/></svg><span>Son 30 günün en düşük fiyatı</span></div>` : ''}
       ` : `<p class="muted">Şu an satışta değil.</p>`}
       ${variantPickerHTML}
+      ${shareButtonHTML(canonicalUrl, `${product.canonical_name} fiyat karşılaştırması`)}
     </div>
   </div>
 
@@ -516,6 +530,7 @@ ${renderNav(frontendUrl)}
   <section>
     <h2 id="offers-heading">Satıcılar (${initialOfferList.length})</h2>
     <div id="offer-rows-container">${offerRows || '<p class="muted">Şu an aktif teklif bulunmuyor.</p>'}</div>
+    <p class="aff-note">Makulbul ürün satmaz. “Satıcıya Git” bağlantıları iştirak (affiliate) bağlantısı olabilir; alışveriş yaparsan komisyon alabiliriz, ödediğin fiyat değişmez. Bir Amazon Gelir Ortağı olarak uygun alışverişlerden gelir elde ediyoruz.</p>
   </section>
 
   <section>
@@ -785,4 +800,4 @@ ${similarHtml}
 </html>`;
 }
 
-module.exports = { renderProductPage, renderNotFoundPage, slugify, PAGE_STYLE, FAVICON_LINK, renderNav, esc, fmtTL, displayModelName, formatGb };
+module.exports = { renderProductPage, renderNotFoundPage, slugify, PAGE_STYLE, FAVICON_LINK, renderNav, shareButtonHTML, esc, fmtTL, displayModelName, formatGb };

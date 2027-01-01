@@ -11,7 +11,7 @@
 const { scoreChip } = require('./chip-tiers');
 const { isFresh } = require('./offer-freshness');
 const { computeLaptopPowerScore } = require('./chip-tiers-laptop');
-const { PAGE_STYLE, FAVICON_LINK, renderNav, esc, fmtTL, displayModelName, formatGb, slugify } = require('./product-page');
+const { PAGE_STYLE, FAVICON_LINK, renderNav, shareButtonHTML, esc, fmtTL, displayModelName, formatGb, slugify } = require('./product-page');
 
 const MONTHS_TR = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 const PHONE_BUDGETS = [15000, 20000, 25000, 30000, 40000, 50000, 75000, 100000];
@@ -232,7 +232,13 @@ function renderGuidePage(page, { pages, frontendUrl, now = new Date(), lastCheck
     ? `fiyatı ${tl(page.budget)} TL'nin altında olan${page.blurb ? ' ' + page.blurb : ''}`
     : (page.blurb || '');
   const title = `${page.h1} (${monthYear}) | Makulbul`;
-  const description = `Şu an stokta olan ${page.count} ${page.unit || nounSingular} karşılaştırıldı. En uygun fiyat ${tl(cheapest.price)} TL'den başlıyor. ${page.kind === 'brand' ? 'En uygun fiyattan başlayarak sıralı liste' : 'Donanım performansına göre sıralı liste'}, güncel fiyatlar ve satıcılar.`;
+  // Arama sonucunda görünen açıklama: sayı + en uygun model ve fiyatı.
+  // "16GB/512GB" gibi donanım kuyruğu atılır ki metin kesilmesin.
+  const shortName = e => displayModelName(e.name).replace(/\s+\d+\s?(GB|TB)\s?\/\s?\d+\s?(GB|TB).*$/i, '');
+  const money = n => Number(n).toLocaleString('tr-TR', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }) + ' TL';
+  const description = page.kind === 'brand'
+    ? `${monthYear}: ${page.count} ${page.unit} modeli, fiyatlar ${money(cheapest.price)}'den başlıyor. En uygunu ${shortName(cheapest)}. Satıcı fiyatlarını karşılaştır.`
+    : `${monthYear}: ${page.count} ${page.unit || nounSingular}. En uygunu ${shortName(cheapest)}, ${money(cheapest.price)}.${strongest.id !== cheapest.id ? ` En güçlüsü ${shortName(strongest)}.` : ''} Fiyatları karşılaştır.`;
 
   const isBrand = page.kind === 'brand';
   const criteriaText = isBrand
@@ -277,7 +283,7 @@ function renderGuidePage(page, { pages, frontendUrl, now = new Date(), lastCheck
   <p class="lead">${isBrand
     ? `Şu an stokta olan ${page.count} ${esc(page.unit)} modelini en uygun fiyattan başlayarak listeledik. En uygun fiyat <strong>${esc(displayModelName(cheapest.name))}</strong> ile ${fmtTL(cheapest.price)}.`
     : `Şu an stokta olan ${page.count} ${esc(page.unit || nounSingular)} arasından${scope ? ' <strong>' + esc(scope) + '</strong>' : ''} modelleri donanım performansına göre sıraladık. ${page.count > 1 ? `En uygun fiyat <strong>${esc(displayModelName(cheapest.name))}</strong> ile ${fmtTL(cheapest.price)}; en yüksek donanım puanı <strong>${esc(displayModelName(strongest.name))}</strong> modelinde (${fmtTL(strongest.price)}).` : ''}`}</p>
-  <p class="updated">${monthYear} itibarıyla${lastCheckedText ? ` · son fiyat kontrolü: ${lastCheckedText}` : ''} · ilk ${listed.length} model gösteriliyor</p>
+  <p class="updated">${monthYear} itibarıyla${lastCheckedText ? ` · son fiyat kontrolü: ${lastCheckedText}` : ''} · ilk ${listed.length} model gösteriliyor<br>${shareButtonHTML(url, page.h1)}</p>
   ${items}
   <div class="note"><strong>Nasıl sıraladık?</strong> ${criteriaText} Fiyatlar satıcı sitelerinden derlenir ve anlık değildir; satın almadan önce satıcının sayfasında teyit edin. Makulbul ürünleri satmaz; bazı bağlantılar iştirak (affiliate) bağlantısı olabilir ve sıralamayı etkilemez.</div>
   ${related.length ? `<section class="related"><h2>Diğer rehberler</h2>${related.map(p => `<a href="${frontendUrl}/en-iyi/${p.slug}">${esc(p.short ? p.short.charAt(0).toLocaleUpperCase('tr-TR') + p.short.slice(1) : p.h1)}</a>`).join('')}</section>` : ''}
