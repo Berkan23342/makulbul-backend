@@ -2068,6 +2068,35 @@ app.get('/robots.txt', (req, res) => {
   res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /satici-git/\nDisallow: /istatistik\nSitemap: ${BACKEND_URL}/sitemap.xml\n`);
 });
 
+// GET /llms.txt — yapay zeka araçları için sitenin kısa düz metin özeti
+// (llmstxt.org biçimi). Rehber listesi katalogdan gelir, elle güncellenmez.
+app.get('/llms.txt', async (req, res) => {
+  let guides = '';
+  try {
+    const { pages } = await getSeoCatalog();
+    guides = [['telefon', 'Telefon rehberleri'], ['laptop', 'Laptop rehberleri']].map(([cat, label]) => {
+      const list = pages.filter(p => p.category === cat);
+      return list.length ? `\n## ${label}\n\n${list.map(p => `- [${p.h1}](${FRONTEND_URL}/en-iyi/${p.slug}): ${p.count} model`).join('\n')}\n` : '';
+    }).join('');
+  } catch (e) { console.error('llms.txt rehber listesi atlandı:', e.message); }
+  res.set('Cache-Control', 'public, max-age=300');
+  res.type('text/plain; charset=utf-8').send(`# Makulbul
+
+> Türkiye'deki telefon ve laptop fiyatlarını satıcılar arasında karşılaştıran ve teknik özelliklere göre rehber listeleri sunan site. Dil: Türkçe.
+
+- Makulbul ürün satmaz; satın alma satıcının kendi sitesinde yapılır. Bazı bağlantılar iştirak (affiliate) bağlantısıdır.
+- Fiyatlar belirli aralıklarla kontrol edilir, anlık değildir. Her teklifin yanında en son ne zaman kontrol edildiği yazar; kesin fiyat için satıcının sayfasına bakılmalıdır.
+- Rehberlerdeki sıralama, donanım özelliklerinden hesaplanan göreceli bir puana göredir; test sonucu değildir.
+${guides}
+## Diğer sayfalar
+
+- [Tüm rehberler](${FRONTEND_URL}/en-iyi)
+- [Hakkımızda](${FRONTEND_URL}/hakkimizda)
+- [İletişim](${FRONTEND_URL}/iletisim)
+- [Site haritası](${BACKEND_URL}/sitemap.xml): tüm ürün sayfaları
+`);
+});
+
 // Sosyal paylaşımda (WhatsApp/Twitter/LinkedIn önizlemesi) kullanılan
 // markalı görsel — og:image olarak ürün sayfalarında kullanılıyor.
 // Gerçek ürün fotoğrafımız yok (telifsiz kaynak yok), o yüzden tek,
